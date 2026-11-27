@@ -123,13 +123,20 @@ def render(melody):
     draw.text((512, 200), "melonmusk.ai   ·   8 notes   ·   1 beat = 0.45 s",
               font=font(SANS, 28), fill=MUTED, anchor="ma")
 
-    # --- Melody No banner (placeholder slot until registration lands) ------
+    # --- Melody No banner --------------------------------------------------
+    # Placeholder slot until registration lands; once the real Prelude Pass
+    # tokenId is known the banner drops the PENDING label (a real number
+    # under a PENDING banner would contradict itself to the judge).
+    number = melody.get("melody_no")
+    if isinstance(number, int):
+        banner_text = "MELODY No"
+    else:
+        banner_text = "MELODY No  —  PENDING REGISTRATION"
     draw.rounded_rectangle([150, 246, 874, 396], radius=18,
                            fill=INDIGO_TINT, outline=INDIGO, width=3)
-    draw.text((512, 260), "MELODY No  —  PENDING REGISTRATION",
+    draw.text((512, 260), banner_text,
               font=font(SANS_BOLD, 30), fill=INDIGO, anchor="ma")
     draw_dashed_rect(draw, (402, 300, 622, 382))
-    number = melody.get("melody_no")
     slot_text = str(number) if isinstance(number, int) else "—"
     draw.text((512, 341), slot_text, font=font(SANS_BOLD, 64),
               fill=INK, anchor="mm")
@@ -187,7 +194,10 @@ def render(melody):
     draw.text((512, 836), seq, font=font(SANS_BOLD, 40), fill=INDIGO, anchor="ma")
     draw.text((512, 906), "Derived from melonmusk.ai  ·  keccak256 recipe  ·  symphony-opus.pages.dev",
               font=font(SANS, 23), fill=GREY, anchor="ma")
-    draw.text((512, 936), "Melody No appears here once SYMPHONY registration is complete.",
+    footer2 = ("Melody No %d — Prelude Pass registered on SYMPHONY." % number
+               if isinstance(number, int) else
+               "Melody No appears here once SYMPHONY registration is complete.")
+    draw.text((512, 936), footer2,
               font=font(SANS, 23), fill=GREY, anchor="ma")
 
     return base.convert("RGB")
