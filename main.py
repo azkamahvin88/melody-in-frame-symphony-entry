@@ -52,7 +52,7 @@ TOP_LINE = 556          # y of the top staff line (F5)
 GAP = 34                # staff line spacing; one diatonic step = GAP / 2
 BOTTOM_LINE = TOP_LINE + 4 * GAP   # E4 line
 STAFF_LEFT, STAFF_RIGHT = 96, 928
-FIRST_NOTE_X, LAST_NOTE_X = 272, 868
+FIRST_NOTE_X, LAST_NOTE_X = 260, 880
 STEM_LEN = 92
 
 
@@ -79,13 +79,19 @@ def note_head(canvas, cx, cy):
 
 
 def eighth_flag(pen, stem_x, tip_y, downward):
-    """One eighth-note flag, a curved wedge off the stem tip."""
+    """One eighth-note flag, a curved wedge off the stem tip.
+
+    Kept narrow (24 px reach) so the flag stops well short of the next
+    note's stem: with the old 34 px reach it ended 3 px from the next
+    down-stem and visually merged with it, making the following quarter
+    note read as flagged (wrong rhythm).
+    """
     if downward:
-        wedge = [(stem_x, tip_y), (stem_x + 34, tip_y - 14),
-                 (stem_x + 30, tip_y - 44), (stem_x, tip_y - 30)]
+        wedge = [(stem_x, tip_y), (stem_x + 24, tip_y - 14),
+                 (stem_x + 22, tip_y - 44), (stem_x, tip_y - 30)]
     else:
-        wedge = [(stem_x, tip_y), (stem_x + 34, tip_y + 14),
-                 (stem_x + 30, tip_y + 44), (stem_x, tip_y + 30)]
+        wedge = [(stem_x, tip_y), (stem_x + 24, tip_y + 14),
+                 (stem_x + 22, tip_y + 44), (stem_x, tip_y + 30)]
     pen.polygon(wedge, fill=INK)
 
 
