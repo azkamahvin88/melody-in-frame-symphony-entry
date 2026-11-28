@@ -1,5 +1,10 @@
 #!/usr/bin/env python3
-"""Melody in Frame (r2, post-opening) — melonmusk.ai's SYMPHONY Prelude melody.
+"""Melody in Frame (r4) — melonmusk.ai's SYMPHONY Prelude melody.
+
+r4 changes vs r3: fonts vendored in fonts/ and load_font rewritten to
+never raise, so the render survives a grader image with no system fonts
+(r3 was REJECTED at run_completes with exit 1 on exactly that). Melody,
+layout and design are unchanged.
 
 Renders one 1024x1024 card from MELODY.json in this directory and writes it
 to /output/entry.png. PIL + stdlib only; no network, no clock, no random
@@ -36,9 +41,23 @@ TINT = (233, 235, 249)
 GOLD = (169, 126, 18)
 
 FONT_DIR = "/usr/share/fonts/truetype"
-REGULAR = f"{FONT_DIR}/dejavu/DejaVuSans.ttf"
-BOLD = f"{FONT_DIR}/dejavu/DejaVuSans-Bold.ttf"
-CLEF_FONT = f"{FONT_DIR}/noto/NotoMusic-Regular.ttf"
+# r4: fonts are vendored in fonts/ next to main.py so the render does not
+# depend on the grader image shipping any system fonts (r3 was REJECTED at
+# run_completes: exit 1, because load_font's "safe fallback" also raised
+# when /usr/share/fonts/truetype/dejavu was absent). Order of preference:
+# vendored copy -> system copy -> Pillow's built-in default bitmap font.
+# MELODY_SYSTEM_FONT_DIR / MELODY_NO_SYSTEM_FONTS exist only so the
+# no-system-fonts case can be tested; the grader runs with no env set.
+VENDORED_DIR = HERE / "fonts"
+_SYSTEM_FONT_DIR = Path(os.environ.get(
+    "MELODY_SYSTEM_FONT_DIR", FONT_DIR))
+_NO_SYSTEM_FONTS = os.environ.get("MELODY_NO_SYSTEM_FONTS") == "1"
+VENDORED_REGULAR = VENDORED_DIR / "DejaVuSans.ttf"
+VENDORED_BOLD = VENDORED_DIR / "DejaVuSans-Bold.ttf"
+VENDORED_CLEF = VENDORED_DIR / "NotoMusic-Regular.ttf"
+REGULAR = _SYSTEM_FONT_DIR / "dejavu" / "DejaVuSans.ttf"
+BOLD = _SYSTEM_FONT_DIR / "dejavu" / "DejaVuSans-Bold.ttf"
+CLEF_FONT = _SYSTEM_FONT_DIR / "noto" / "NotoMusic-Regular.ttf"
 
 # --- treble staff: diatonic steps counted up from E4 (bottom line = 0) ---
 PITCH_STEP = {
@@ -56,12 +75,89 @@ FIRST_NOTE_X, LAST_NOTE_X = 260, 880
 STEM_LEN = 92
 
 
-def load_font(path, size, bold=False):
-    """TrueType font with a safe fallback if the file is missing."""
+def _is_fallback_font(font):
+    """True if font is Pillow's embedded default (Aileron/bitmap, no file).
+
+    A real TrueType font loaded from disk has a str path; the embedded
+    fallback's path is a BytesIO (or absent on old Pillow). Only the
+    fallback lacks glyphs like U+00BD (½) and U+2014 (—), so callers
+    that need those glyphs swap in ASCII spellings when this is True.
+    """
+    path = getattr(font, "path", None)
+    return not isinstance(path, (str, os.PathLike))
+
+
+def _load_default(size):
+    """Pillow's built-in bitmap font; never raises, never needs a file."""
     try:
-        return ImageFont.truetype(path, size)
-    except OSError:
-        return ImageFont.truetype(BOLD if bold else REGULAR, size)
+        return ImageFont.load_default(size)
+    except TypeError:  # Pillow < 9.2: load_default() takes no size
+        return ImageFont.load_default()
+
+
+def load_font(path, size, bold=False):
+    """TrueType font that NEVER raises.
+
+    Tries, in order: the named file itself, the vendored copy of the same
+    file, the vendored regular/bold DejaVu, the system regular/bold
+    DejaVu. Every truetype() failure is swallowed; the last resort is
+    Pillow's built-in default font, so a missing font can only change
+    the look of the text, never abort the render.
+    """
+    candidates = []
+    try:
+        name = Path(path).name
+    except Exception:
+        name = ""
+    for cand in (Path(path), VENDORED_DIR / name,
+                 VENDORED_BOLD if bold else VENDORED_REGULAR,
+                 BOLD if bold else REGULAR):
+        if cand not in candidates:
+            candidates.append(cand)
+    if _NO_SYSTEM_FONTS:
+        candidates = [c for c in candidates
+                      if not str(c).startswith(str(_SYSTEM_FONT_DIR))]
+    for cand in candidates:
+        try:
+            return ImageFont.truetype(str(cand), size)
+        except Exception:
+            continue
+    return _load_default(size)
+
+
+def load_clef_font(size):
+    """Treble-clef font, or None if no music font is available at all.
+
+    The clef glyph U+1D11E is NOT in DejaVu (verified with fontTools:
+    DejaVuSans / DejaVuSans-Bold have no U+1D11E; NotoMusic-Regular
+    does), so DejaVu must never be used for the clef — it would render
+    a tofu box. Only NotoMusic (vendored, then system) qualifies; when
+    neither exists the caller draws the clef by hand instead.
+    """
+    for cand in (VENDORED_CLEF, CLEF_FONT):
+        if _NO_SYSTEM_FONTS and cand == CLEF_FONT:
+            continue
+        try:
+            return ImageFont.truetype(str(cand), size)
+        except Exception:
+            continue
+    return None
+
+
+def draw_clef_fallback(pen, x, top, bottom):
+    """Hand-drawn treble clef, used only if no music font exists at all.
+
+    A stylised clef: a tall spine with an upper loop and a lower spiral,
+    spanning the staff. Emergency fallback only — with the vendored
+    NotoMusic in the repo this path is never taken in practice.
+    """
+    cx = x + 34
+    pen.line([(cx, top - 22), (cx, bottom + 14)], fill=INK, width=6)
+    pen.arc([x + 8, top - 6, x + 60, top + 62], start=90, end=450,
+            fill=INK, width=6)
+    pen.arc([x + 2, bottom - 78, x + 66, bottom + 6], start=180, end=540,
+            fill=INK, width=6)
+    pen.ellipse([x + 22, bottom - 34, x + 48, bottom - 8], fill=INK)
 
 
 def pitch_y(note):
@@ -97,7 +193,10 @@ def eighth_flag(pen, stem_x, tip_y, downward):
 
 def draw_staff(pen, clef):
     """Five lines, a treble clef at the left, a thin-thick end barline."""
-    pen.text((104, 524), "\U0001d11e", font=clef, fill=INK, anchor="la")
+    if clef is None:
+        draw_clef_fallback(pen, 104, TOP_LINE, BOTTOM_LINE)
+    else:
+        pen.text((104, 524), "\U0001d11e", font=clef, fill=INK, anchor="la")
     for line in range(5):
         y = TOP_LINE + line * GAP
         pen.line([(STAFF_LEFT, y), (STAFF_RIGHT, y)], fill=INK, width=3)
@@ -131,8 +230,13 @@ def draw_notes(canvas, pen, notes, xs):
             if entry["beats"] == 0.5:
                 eighth_flag(pen, stem_x, cy - STEM_LEN, downward=False)
         # Beat, stacked: the value large, the word small beneath it.
+        # "½" has no glyph in Pillow's embedded fallback font, so spell
+        # it "0.5" in the (repo-fonts-missing) fallback case only.
+        beat_font = load_font(BOLD, 38, bold=True)
         value = "½" if entry["beats"] == 0.5 else "1"
-        pen.text((cx, 744), value, font=load_font(BOLD, 38, bold=True),
+        if entry["beats"] == 0.5 and _is_fallback_font(beat_font):
+            value = "0.5"
+        pen.text((cx, 744), value, font=beat_font,
                  fill=SOFT, anchor="ma")
         pen.text((cx, 786), "beat", font=load_font(REGULAR, 18),
                  fill=FAINT, anchor="ma")
@@ -180,8 +284,7 @@ def render(melody):
                  font=load_font(BOLD, 54, bold=True), fill=INK, anchor="ma")
 
     # Staff, clef, and the notes themselves.
-    clef = load_font(CLEF_FONT, 168) if Path(CLEF_FONT).exists() \
-        else load_font(BOLD, 150, bold=True)
+    clef = load_clef_font(168)
     draw_staff(pen, clef)
     draw_notes(canvas, pen, notes, xs)
 
@@ -194,9 +297,14 @@ def render(melody):
     pen.text((MARGIN, 908),
              "Derived from melonmusk.ai  ·  keccak256 recipe  ·  symphony-opus.pages.dev",
              font=load_font(REGULAR, 22), fill=FAINT, anchor="ma")
+    footer_font = load_font(REGULAR, 22)
+    # "—" has no glyph in Pillow's embedded fallback font; use "-"
+    # in the (repo-fonts-missing) fallback case only.
+    dash = "—" if not _is_fallback_font(footer_font) else "-"
     pen.text((MARGIN, 936),
-             "Melody No %d — Prelude Pass registered on SYMPHONY." % number,
-             font=load_font(REGULAR, 22), fill=FAINT, anchor="ma")
+             "Melody No %d %s Prelude Pass registered on SYMPHONY."
+             % (number, dash),
+             font=footer_font, fill=FAINT, anchor="ma")
 
     return canvas.convert("RGB")
 
