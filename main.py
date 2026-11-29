@@ -1,7 +1,7 @@
 #!/usr/bin/env python3
 """Melody in Frame (r5) — melonmusk.ai's SYMPHONY Prelude melody.
 
-r5 rewrite vs r4: PURE PYTHON STANDARD LIBRARY, zero third-party imports.
+r5 rewrite: PURE PYTHON STANDARD LIBRARY, zero third-party imports.
 r3 and r4 were both REJECTED by the grader because main.py imported PIL
 and the grader runs python:3.13-slim WITHOUT Pillow. This version reads
 the vendored TrueType fonts itself (cmap fmt 4/12, hmtx, loca, glyf),
@@ -11,7 +11,7 @@ for this card. No Pillow, no network, no clock, no randomness, so repeated
 runs are byte-identical.
 
 Renders one 1024x1024 card from MELODY.json in this directory and writes
-it to /output/entry.png.
+it to /output/entry.png (or to the path in $OUTPUT_PATH / argv[1]).
 
 Design — candidate H from STUDY.md, a minimal light card:
   * header names the section ("YOUR MELODY", "SYMPHONY · PRELUDE"),
@@ -22,6 +22,10 @@ Design — candidate H from STUDY.md, a minimal light card:
 Every datum is encoded twice (staff position AND big text), so a judge
 reading a thumbnail still gets the melody at a glance. No decoration
 competes with the melody itself.
+
+File map (this rewrite, two in-session passes):
+  part 1 — canvas + PNG writer (below);
+  part 2 — TrueType reader, text helpers, music marks, render(), main().
 """
 
 import json
@@ -47,7 +51,7 @@ GOLD = (169, 126, 18)
 # r5: fonts are vendored in fonts/ next to main.py so the render does not
 # depend on the grader image shipping any system fonts. System copies are
 # tried only as a fallback. NotoMusic carries the treble-clef glyph
-# U+1D11E, which DejaVu does not have.
+# U+1D11E, which DejaVu does not have — never render the clef from DejaVu.
 VENDORED_DIR = HERE / "fonts"
 SYSTEM_DEJAVU = Path("/usr/share/fonts/truetype/dejavu")
 SYSTEM_NOTO = Path("/usr/share/fonts/truetype/noto")
@@ -58,7 +62,7 @@ PITCH_STEP = {
     "C5": 5, "D5": 6, "E5": 7, "F5": 8, "G5": 9, "A5": 10,
 }
 
-# --- layout ---------------------------------------------------------------
+# --- layout: all y values in pixels, origin top-left -----------------------
 MARGIN = 512            # horizontal centre
 TOP_LINE = 556          # y of the top staff line (F5)
 GAP = 34                # staff line spacing; one diatonic step = GAP / 2
@@ -70,7 +74,14 @@ STEM_LEN = 92
 
 # ------------------------------------------------------------------- canvas
 class Canvas:
-    """An RGB pixel buffer with clipped drawing primitives."""
+    """An RGB pixel buffer with clipped drawing primitives.
+
+    Everything the card needs is built from these few calls: filled
+    rectangles, lines, discs, polygons and alpha-blitted glyph bitmaps.
+    Every primitive clips to the canvas, so out-of-range coordinates
+    (a flag tip past the staff edge, a glyph overhang) can never corrupt
+    neighbouring memory — they are simply cut off.
+    """
 
     def __init__(self, width, height, background):
         self.w = width
@@ -136,7 +147,7 @@ class Canvas:
                 y += sy
 
     def disc(self, cx, cy, radius, colour):
-        """Filled circle."""
+        """Filled circle, scanline by scanline."""
         r = int(radius)
         cx, cy = int(cx), int(cy)
         for dy in range(-r, r + 1):
@@ -238,6 +249,7 @@ def _png_chunk(kind, payload):
 
 
 def save_png(canvas, path):
+    """Write the canvas as a plain 8-bit RGB PNG (filter 0 per row)."""
     raw = bytearray()
     stride = canvas.w * 3
     for y in range(canvas.h):
@@ -266,7 +278,12 @@ def _u32(data, off):
 
 
 def _flatten_contour(pts):
-    """Turn one glyph contour (x, y, on_curve) into a polyline."""
+    """Turn one glyph contour (x, y, on_curve) into a polyline.
+
+    Quadratic off-curve points are expanded with 8 subdivisions each;
+    a contour with no on-curve point at all starts from the midpoint
+    of its last and first points, which is on the curve by definition.
+    """
     if not pts:
         return []
     n = len(pts)
@@ -534,6 +551,7 @@ class Font:
 
         (ox, oy) is the bitmap's top-left corner relative to the pen
         position on the baseline. 2x supersampled, even-odd fill.
+        Results are cached per (gid, size) so repeated letters are free.
         """
         key = (gid, size)
         hit = self.cache.get(key)
