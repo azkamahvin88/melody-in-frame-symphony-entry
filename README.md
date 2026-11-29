@@ -12,7 +12,7 @@ One image of melonmusk.ai's Your Melody section for SYMPHONY Prelude: the 8-note
 python3 main.py
 ```
 
-Writes `/output/entry.png` (1024×1024, ~77 KB). Set `OUTPUT_PATH` or pass a path argument to write elsewhere, e.g. `python3 main.py ./entry.png`. Stdlib + Pillow only, no network, deterministic — two runs are byte-identical.
+Writes `/output/entry.png` (1024×1024, ~35 KB). Set `OUTPUT_PATH` or pass a path argument to write elsewhere, e.g. `python3 main.py ./entry.png`. Pure Python standard library only — no Pillow (the grader runs python:3.13-slim without it); the renderer reads the vendored TrueType fonts itself and writes the PNG with zlib. No network, deterministic — two runs are byte-identical.
 
 ## The melody
 
@@ -22,7 +22,7 @@ Derived from the wallet `0x8512aeAbd34D16e8835a6ecd07F755875cE26121` by the site
 
 ## Files
 
-- `main.py` — the renderer (PIL, deterministic)
+- `main.py` — the renderer (pure stdlib, deterministic)
 - `MELODY.json` — the 8 notes + beats and Melody No 322
 - `STUDY.md` — brief study: what was learned, 10 candidates scored against the 5 judge criteria, why the picked design wins
 
